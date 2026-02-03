@@ -1,0 +1,58 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Transform: AWS::Serverless-2016-10-31
+Description: >
+  SAM Template para AlarmaSMA - Monitoreo de Disparidades con acceso a Secrets Manager y RDS.
+
+Resources:
+  AlarmaSMAFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      # CodeUri apunta a la carpeta 'hello_world' según tu estructura de archivos
+      CodeUri: hello_world/ 
+      # Handler indica el archivo app.py y la función lambda_handler
+      Handler: app.lambda_handler
+      Runtime: python3.12
+      # Tiempo de espera aumentado para permitir conexiones a base de datos y envío de correos
+      Timeout: 60 
+      MemorySize: 256
+      Architectures:
+        - x86_64
+      
+      # 1. PERMISOS PARA SECRETS MANAGER
+      # Permite a la función leer el secreto prod/rds/db-mlp-secret en la región us-east-1
+      Policies:
+        - AWSSecretsManagerGetSecretValuePolicy:
+            SecretArn: !Sub "arn:aws:secretsmanager:${AWS::Region}:${AWS::AccountId}:secret:prod/rds/db-mlp-secret-*"
+
+      # 2. DISPARADOR AUTOMÁTICO (CRON)
+      Events:
+        CheckDisparidadesSchedule:
+          Type: Schedule
+          Properties:
+            # Se ejecuta exactamente en el minuto 20 de cada hora
+            Schedule: "cron(20 * * * ? *)"
+            Name: AlarmaSMASchedule
+            Description: Monitoreo de disparidades SMA al minuto 20 de cada hora
+            Enabled: True
+
+  # --- Recursos de Monitoreo e Insights para AWS Console ---
+  ApplicationResourceGroup:
+    Type: AWS::ResourceGroups::Group
+    Properties:
+      Name: !Sub "ApplicationInsights-SAM-${AWS::StackName}"
+      ResourceQuery:
+        Type: CLOUDFORMATION_STACK_1_0
+
+  ApplicationInsightsMonitoring:
+    Type: AWS::ApplicationInsights::Application
+    Properties:
+      ResourceGroupName: !Ref ApplicationResourceGroup
+      AutoConfigurationEnabled: 'true'
+
+Outputs:
+  AlarmaSMAFunctionArn:
+    Description: "ARN de la Función Lambda AlarmaSMA"
+    Value: !GetAtt AlarmaSMAFunction.Arn
+  AlarmaSMAFunctionRole:
+    Description: "Rol IAM de la función para auditoría de permisos"
+    Value: !GetAtt AlarmaSMAFunctionRole.Arn
